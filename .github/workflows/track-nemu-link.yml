@@ -1,0 +1,173 @@
+# Weekly: rebase sekigon-gonnoc/zmk v0.4+nemu-link onto zmkfirmware/zmk main,
+# build ikuradon/zmk-config-torabo-tsuki-lp against the result, and only if
+# every firmware builds, publish it as the nemu-link branch plus a dated tag.
+# A conflict or a failed build opens (or updates) an issue and fails the run;
+# nemu-link is then left untouched.
+name: Track nemu-link
+
+on:
+  schedule:
+    # Every Monday 03:00 JST.
+    - cron: "0 18 * * 0"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build and publish even if nothing changed upstream.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: track-nemu-link
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_URL: https://github.com/zmkfirmware/zmk.git
+  UPSTREAM_BRANCH: main
+  NEMU_LINK_URL: https://github.com/sekigon-gonnoc/zmk.git
+  NEMU_LINK_BRANCH: v0.4+nemu-link
+  TARGET_BRANCH: nemu-link
+  CANDIDATE_BRANCH: nemu-link-candidate
+
+jobs:
+  rebase:
+    name: Rebase onto upstream main
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.rebase.outputs.changed }}
+      candidate: ${{ steps.rebase.outputs.candidate }}
+      previous: ${{ steps.rebase.outputs.previous }}
+      summary: ${{ steps.rebase.outputs.summary }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          fetch-depth: 0
+
+      - name: Rebase
+        id: rebase
+        env:
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags "${UPSTREAM_URL}" "refs/heads/${UPSTREAM_BRANCH}"
+          upstream="$(git rev-parse FETCH_HEAD)"
+          git fetch --no-tags "${NEMU_LINK_URL}" "refs/heads/${NEMU_LINK_BRANCH}"
+          nemu_link="$(git rev-parse FETCH_HEAD)"
+          previous="$(git rev-parse HEAD)"
+          base="$(git merge-base "${upstream}" "${nemu_link}")"
+          count="$(git rev-list --count "${base}..${nemu_link}")"
+          summary="sekigon-gonnoc/zmk ${NEMU_LINK_BRANCH} @ ${nemu_link:0:12} (${count} commits)"
+          summary="${summary} onto zmkfirmware/zmk ${UPSTREAM_BRANCH} @ ${upstream:0:12}"
+          echo "summary=${summary}" >> "${GITHUB_OUTPUT}"
+          echo "previous=${previous}" >> "${GITHUB_OUTPUT}"
+          echo "${summary}"
+
+          git checkout --quiet --detach "${nemu_link}"
+          if ! git rebase --onto "${upstream}" "${base}"; then
+            {
+              echo "### Rebase conflict"
+              echo
+              echo "${summary}"
+              echo
+              echo '```'
+              git status --short
+              echo '```'
+            } | tee -a "${GITHUB_STEP_SUMMARY}"
+            git rebase --abort
+            exit 1
+          fi
+          candidate="$(git rev-parse HEAD)"
+          echo "candidate=${candidate}" >> "${GITHUB_OUTPUT}"
+
+          if git merge-base --is-ancestor "${upstream}" "${previous}" \
+            && git diff --quiet "${previous}" "${candidate}" \
+            && [ "${FORCE}" != "true" ]; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+            echo "${TARGET_BRANCH} is up to date; nothing to do." | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          echo "changed=true" >> "${GITHUB_OUTPUT}"
+          git push --force origin "HEAD:refs/heads/${CANDIDATE_BRANCH}"
+          echo "Pushed ${candidate} to ${CANDIDATE_BRANCH}." | tee -a "${GITHUB_STEP_SUMMARY}"
+
+  build:
+    name: Build zmk-config
+    needs: rebase
+    if: needs.rebase.outputs.changed == 'true'
+    permissions:
+      contents: read
+    uses: ikuradon/zmk-config-torabo-tsuki-lp/.github/workflows/build-firmware.yml@main
+    with:
+      zmk-revision: ${{ needs.rebase.outputs.candidate }}
+
+  publish:
+    name: Publish nemu-link
+    needs: [rebase, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CANDIDATE_BRANCH }}
+          fetch-depth: 0
+
+      - name: Update branch and tag
+        env:
+          CANDIDATE: ${{ needs.rebase.outputs.candidate }}
+          PREVIOUS: ${{ needs.rebase.outputs.previous }}
+          SUMMARY: ${{ needs.rebase.outputs.summary }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          tag="nemu-link-$(date -u +%Y%m%d)"
+          n=1
+          while git rev-parse -q --verify "refs/tags/${tag}" > /dev/null; do
+            n=$((n + 1))
+            tag="nemu-link-$(date -u +%Y%m%d)-${n}"
+          done
+          git tag -a "${tag}" -m "${SUMMARY}" "${CANDIDATE}"
+          git push --atomic \
+            --force-with-lease="refs/heads/${TARGET_BRANCH}:${PREVIOUS}" \
+            origin "${CANDIDATE}:refs/heads/${TARGET_BRANCH}" "refs/tags/${tag}"
+          echo "Published ${CANDIDATE} as ${TARGET_BRANCH} and ${tag}." | tee -a "${GITHUB_STEP_SUMMARY}"
+
+  report:
+    name: Report failure
+    needs: [rebase, build, publish]
+    if: failure()
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SUMMARY: ${{ needs.rebase.outputs.summary }}
+          REBASE: ${{ needs.rebase.result }}
+          BUILD: ${{ needs.build.result }}
+          PUBLISH: ${{ needs.publish.result }}
+        run: |
+          set -euo pipefail
+          label="nemu-link-tracking"
+          gh label create "${label}" --color B60205 --description "Weekly nemu-link rebase/build" --force
+          body="$(printf '%s\n\n- rebase: %s\n- build: %s\n- publish: %s\n\nRun: %s\n\n`%s` was not updated.\n' \
+            "${SUMMARY:-(rebase did not report)}" "${REBASE}" "${BUILD}" "${PUBLISH}" "${RUN_URL}" "${TARGET_BRANCH}")"
+          issue="$(gh issue list --label "${label}" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "${issue}" ]; then
+            gh issue comment "${issue}" --body "${body}"
+          else
+            gh issue create --title "nemu-link tracking failed" --label "${label}" --body "${body}"
+          fi
