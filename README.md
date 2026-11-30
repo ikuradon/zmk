@@ -10,7 +10,8 @@ workflow runs. The firmware source is on these branches:
 
 - `nemu-link`: the latest rebase whose zmk-config build passed. zmk-config's `west.yml` points here.
 - `nemu-link-candidate`: the latest rebase attempt, before it is built.
-- `nemu-link-YYYYMMDD` tags: every published `nemu-link`, so older builds stay reproducible.
+- `nemu-link-YYYYMMDD` tags: every published `nemu-link`, so the ZMK source of an older build
+  can be checked out again.
 - `main`: an untouched mirror of the upstream default branch at fork time.
 
 ## Track nemu-link workflow
@@ -25,3 +26,10 @@ runs every Monday 03:00 JST (and on demand):
 
 A conflict or a failed build opens an issue labelled `nemu-link-tracking`
 (or comments on the open one) and fails the run; `nemu-link` stays as it was.
+
+## What a tag pins
+
+A tag pins only this repository's ZMK source. It does not pin the zmk-config commit,
+the other west projects that follow a branch (for example `zmk-feature-status-led@main`),
+or the `zmkfirmware/zmk-build-arm:stable` container, so rebuilding from a tag can give a
+different firmware.

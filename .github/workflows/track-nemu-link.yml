@@ -70,6 +70,23 @@ jobs:
           echo "previous=${previous}" >> "${GITHUB_OUTPUT}"
           echo "${summary}"
 
+          # A plain rebase drops changes made only in merge commits, so refuse them.
+          merges="$(git rev-list --merges "${base}..${nemu_link}")"
+          if [ -n "${merges}" ]; then
+            {
+              echo "### Merge commits in ${NEMU_LINK_BRANCH}"
+              echo
+              echo "${summary}"
+              echo
+              echo "A plain rebase would drop changes made in these merge commits; rebase by hand:"
+              echo
+              echo '```'
+              git log --oneline --no-walk --stdin <<< "${merges}"
+              echo '```'
+            } | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+
           git checkout --quiet --detach "${nemu_link}"
           if ! git rebase --onto "${upstream}" "${base}"; then
             {
@@ -163,8 +180,18 @@ jobs:
           set -euo pipefail
           label="nemu-link-tracking"
           gh label create "${label}" --color B60205 --description "Weekly nemu-link rebase/build" --force
-          body="$(printf '%s\n\n- rebase: %s\n- build: %s\n- publish: %s\n\nRun: %s\n\n`%s` was not updated.\n' \
-            "${SUMMARY:-(rebase did not report)}" "${REBASE}" "${BUILD}" "${PUBLISH}" "${RUN_URL}" "${TARGET_BRANCH}")"
+          body="$(cat <<BODY
+          ${SUMMARY:-(rebase did not report)}
+
+          - rebase: ${REBASE}
+          - build: ${BUILD}
+          - publish: ${PUBLISH}
+
+          Run: ${RUN_URL}
+
+          \`${TARGET_BRANCH}\` was not updated.
+          BODY
+          )"
           issue="$(gh issue list --label "${label}" --state open --json number --jq '.[0].number // empty')"
           if [ -n "${issue}" ]; then
             gh issue comment "${issue}" --body "${body}"
