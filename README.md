@@ -19,17 +19,27 @@ workflow runs. The firmware source is on these branches:
 [`.github/workflows/track-nemu-link.yml`](.github/workflows/track-nemu-link.yml)
 runs every Monday 03:00 JST (and on demand):
 
-1. Rebase the latest `sekigon-gonnoc/zmk` `v0.4+nemu-link` onto `zmkfirmware/zmk` `main`; stop if nothing changed since the last publish.
-2. Push the result to `nemu-link-candidate`.
-3. Build every firmware of zmk-config with the candidate (zmk-config's reusable `build-firmware.yml`).
-4. All builds green: move `nemu-link` to the candidate and add a dated tag.
+1. Rebase the latest `sekigon-gonnoc/zmk` `v0.4+nemu-link` onto `zmkfirmware/zmk` `main`.
+2. Apply the [patches](#patches) on top; stop if nothing changed since the last publish.
+3. Push the result to `nemu-link-candidate`.
+4. Build every firmware of zmk-config with the candidate (zmk-config's reusable `build-firmware.yml`).
+5. All builds green: move `nemu-link` to the candidate and add a dated tag.
 
-A conflict or a failed build opens an issue labelled `nemu-link-tracking`
-(or comments on the open one) and fails the run; `nemu-link` stays as it was.
+A conflict, a patch that does not apply or a failed build opens an issue labelled
+`nemu-link-tracking` (or comments on the open one) and fails the run; `nemu-link`
+stays as it was.
 
-## What a tag pins
+## Patches
 
-A tag pins only this repository's ZMK source. It does not pin the zmk-config commit,
-the other west projects that follow a branch (for example `zmk-feature-status-led@main`),
-or the `zmkfirmware/zmk-build-arm:stable` container, so rebuilding from a tag can give a
-different firmware.
+[`patches/`](patches) holds this fork's own fixes, as `git format-patch` files. Because
+`nemu-link` is rebuilt from upstream every week, a commit pushed only to `nemu-link`
+would be lost; put it here instead. After the rebase the workflow applies every
+`patches/*.patch` in name order with `git am --3way`.
+
+- A patch that no longer applies fails the run and opens the issue. Redo the rebase by
+  hand, fix the patch on top of it and regenerate the file, or delete it.
+- A patch already in the source (it applies in reverse) is skipped; the run still
+  publishes, and the issue asks to delete the file.
+
+To add one, commit the fix on top of `nemu-link`, then
+`git format-patch -1 --zero-commit --no-signature -o patches/` and commit the file here.
