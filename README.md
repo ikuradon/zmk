@@ -38,11 +38,14 @@ would be lost; put it here instead. After the rebase the workflow applies every
 
 - A patch that no longer applies fails the run and opens the issue. Redo the rebase by
   hand, fix the patch on top of it and regenerate the file, or delete it.
-- A patch already in the source (it applies in reverse) is skipped; the run still
-  publishes, and the issue asks to delete the file.
+- A patch already in the source (it applies in reverse, or `git am` finds nothing to
+  change) is skipped; the run still publishes, and the issue asks to delete the file.
+  The issue gets a comment on every run until the file is deleted.
 
-To add one, commit the fix on top of `nemu-link`, then
-`git format-patch -1 --zero-commit --no-signature -o patches/` and commit the file here.
+To add one, commit the fix on top of `nemu-link`, then run
+`git format-patch -1 --zero-commit --no-signature --start-number=<next> -o patches/`
+(`<next>` is one more than the highest number in `patches/`, so name order is the
+order added) and commit the file here.
 
 | Patch | Why | Drop when |
 | --- | --- | --- |
