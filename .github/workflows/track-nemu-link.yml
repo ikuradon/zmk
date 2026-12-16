@@ -118,8 +118,9 @@ jobs:
             exit 1
           fi
 
-          # Apply patches/*.patch in name order. A patch that reverse-applies is
-          # already in the source: skip it and report it so it gets deleted.
+          # Apply patches/*.patch in name order. A patch that reverse-applies, or
+          # that git am applies without a commit, is already in the source: skip
+          # it and report it so it gets deleted.
           patches=()
           stale=()
           for patch in "${PATCH_DIR}"/*.patch; do
@@ -130,6 +131,7 @@ jobs:
               echo "::warning title=Patch already in the source::${name}; delete it from patches/."
               continue
             fi
+            before="$(git rev-parse HEAD)"
             if ! am_log="$(git am --3way "${patch}" 2>&1)"; then
               {
                 echo "### Patch does not apply"
@@ -147,6 +149,11 @@ jobs:
               exit 1
             fi
             echo "${am_log}"
+            if [ "$(git rev-parse HEAD)" = "${before}" ]; then
+              stale+=("${name}")
+              echo "::warning title=Patch already in the source::${name}; delete it from patches/."
+              continue
+            fi
             patches+=("${name}")
           done
           echo "patches=${patches[*]}" >> "${GITHUB_OUTPUT}"
@@ -215,7 +222,7 @@ jobs:
           echo "Published ${CANDIDATE} as ${TARGET_BRANCH} and ${tag}." | tee -a "${GITHUB_STEP_SUMMARY}"
 
   report:
-    name: Report failure
+    name: Report
     needs: [rebase, build, publish]
     if: failure() || needs.rebase.outputs.stale-patches != ''
     runs-on: ubuntu-24.04
@@ -260,5 +267,5 @@ jobs:
           if [ -n "${issue}" ]; then
             gh issue comment "${issue}" --body "${body}"
           else
-            gh issue create --title "nemu-link tracking failed" --label "${label}" --body "${body}"
+            gh issue create --title "nemu-link tracking needs attention" --label "${label}" --body "${body}"
           fi
