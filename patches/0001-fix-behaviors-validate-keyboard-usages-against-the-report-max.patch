@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ikuradon <hawaiianphoto@geekhost.net>
+Date: Wed, 16 Dec 2026 22:41:26 +0900
+Subject: [PATCH] fix(behaviors): validate keyboard usages against the report
+ type's max
+
+validate_hid_usage() bounded keyboard page usages by
+ZMK_HID_KEYBOARD_NKRO_MAX_USAGE, which is KEYPAD_EQUAL (0x67) unless the
+NKRO extended report is enabled. The default HKRO report can send usages
+up to 0xFF, so Studio rejected valid bindings such as LANG1/LANG2,
+INTERNATIONAL1-9 and F13-F24 with "behavior parameter does not match
+metadata". Use ZMK_HID_KEYBOARD_MAX_USAGE, which is the NKRO max on NKRO
+and 0xFF on HKRO; the modifier range 0xE0-0xE7 stays accepted.
+---
+ app/src/behavior.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/app/src/behavior.c b/app/src/behavior.c
+index 62d11ad2..cb5f3bf9 100644
+--- a/app/src/behavior.c
++++ b/app/src/behavior.c
+@@ -131,7 +131,7 @@ static int validate_hid_usage(uint16_t usage_page, uint16_t usage_id) {
+     switch (usage_page) {
+     case HID_USAGE_KEY:
+         if (usage_id == 0 ||
+-            (usage_id > ZMK_HID_KEYBOARD_NKRO_MAX_USAGE &&
++            (usage_id > ZMK_HID_KEYBOARD_MAX_USAGE &&
+              usage_id < HID_USAGE_KEY_KEYBOARD_LEFTCONTROL) ||
+             usage_id > HID_USAGE_KEY_KEYBOARD_RIGHT_GUI) {
+             return -EINVAL;

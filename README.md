@@ -43,3 +43,7 @@ would be lost; put it here instead. After the rebase the workflow applies every
 
 To add one, commit the fix on top of `nemu-link`, then
 `git format-patch -1 --zero-commit --no-signature -o patches/` and commit the file here.
+
+| Patch | Why | Drop when |
+| --- | --- | --- |
+| `0001-fix-behaviors-validate-keyboard-usages-against-the-report-max.patch` | Studio refuses keyboard usages above 0x67 (LANG1/LANG2, INTERNATIONAL1-9, F13-F24) on the HKRO report; upstream bounds them by the NKRO report max. | `app/src/behavior.c` `validate_hid_usage()` uses `ZMK_HID_KEYBOARD_MAX_USAGE` upstream. |
